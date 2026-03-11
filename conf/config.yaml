@@ -1,0 +1,242 @@
+hydra:
+  run:
+    dir: deeptm_runs/${hydra.job.name}
+model:
+  _target_: deeptmhmm2.model.lightning_model.DeepTM
+  # configures the "core" of the model (=DeepTMHMM)
+  embedding_dim: 1280
+  hidden_dim: 512
+  dropout_em: 0.4
+  # configures the membrane type prediction head
+  clf_hidden_dim: 256
+  dropout_attn: 0.4
+  num_layers: 1
+  dropout_conv1: 0.4
+  dropout_conv2: 0.4
+  n_filters: 512
+  filter_size_in: 3
+  filter_size_out: 5
+  membrane_head_inputs: both # embedding, lstm, both
+  # this is passed to the metrics in the LightningModule
+  # how much overlap we require for a segment of the type to count as correct.
+  # refers to simplified label ids defined in the crf_config.
+  accuracy_min_segment_overlaps:
+    3: 1 #5 # M
+    4: 1 #3 # B
+    5: 1 #5 # R
+    6: 1 #5 # F
+
+# the CRF of the model.
+crf_config: 
+  _target_: deeptmhmm2.utils.crf_config.SplitIOCRFwithTPConfig
+  type_label_to_int: # here we use the letters that appear as header labels.
+    'None': -1
+    'I': 0
+    'S': 1
+    'M': 2
+    'M+S': 3
+    'B': 4
+    'M+R': 5
+    'M+F': 6
+    'M+R+F': 6 # simplify reporting of metrics - report as F (harder to predict)
+    'T': 7
+    'M+T': 8
+  # here we use the letters that appear in the topology strings.
+  maximum_segment_lengths:
+    'S': -1   # Signal peptide
+    '>': -1  # Transit peptide
+    'M': 30
+    'B': 15
+    'R': -1
+    'F': -1 # Interfacial helix. Can get very long in complexes.
+    'Mab': 30 # Alpha TM
+    'Mba': 30 # Alpha TM
+    'Bab': 15  # Beta TM
+    'Bba': 15  # Beta TM
+    'Raa': -1 # Reentrant
+    'Rbb': -1 # Reentrant
+    'Faa': -1 # Interfacial
+    'Fbb': -1 # Interfacial
+  minimum_segment_lengths:
+    'S': 10   # Signal
+    '>': 5   # Transit
+    'M': 10
+    'B': 5
+    'R': 8
+    'F': 5
+    'Mab': 10 # Alpha TM
+    'Mba': 10 # Alpha TM
+    'Bab': 5  # Beta TM
+    'Bba': 5  # Beta TM
+    'Raa': 8 # Reentrant
+    'Rbb': 8 # Reentrant
+    'Faa': 5 # Interfacial
+    'Fbb': 5 # Interfacial
+  use_start_end_transitions: True
+
+embedder: ESM2_650M 
+data:
+  fasta_dir: data/split_reduced/fasta
+  embeddings_dir: ./deeptm_embeddings_${embedder}
+  split: data/split_reduced/all_split.csv
+  test_idx: 1
+  valid_idx: 0
+  max_len: 2000
+  relax_globular_sides: False
+  use_alphafold: True
+  # how many +/- start/end positions to relax the alphafold segments by. We can add the uncertainty by making more than one segment possible in the label matrix.
+  # delete the labels_cache_dir when changing this so that the labels are recalculated.
+  relax_alphafold_segments: 0 
+  alphafold_files:
+    - data/afdb_esmatlas/alpha_hits.csv
+    - data/afdb_esmatlas/beta_hits.csv
+  use_uniprot: False
+  uniprot_files:
+    - data/prepare_uniprot_memtypes/uniprot_membrane_proteins_multilabel.json
+  labels_cache_dir: ./label_cache
+  membrane_type_json: data/prepare_uniprot_memtypes/memtype_labels_for_experimental.json
+
+# we use different side labels for the different membrane types.
+# Side "b" is the side that can have a signal peptide. (typically "O" in default TM prediction).
+side_label_mapping:
+  'A': 'a' # cytoplasmic
+  'a': 'b' # extracellular
+  'C': 'a' #cytoplasmic
+  'c': 'b' # periplasm
+  'D': 'b' #Periplasm
+  'd': 'a' #Extracellular
+  'E': 'a'
+  'e': 'b'
+  'G': 'a' # Mito - matrix
+  'g': 'b' # Mito - intermembrane space
+  'H': 'a' # ER cytoplasmic side
+  'h': 'b' # ER lumenal side
+  'J': 'a'
+  'j': 'b'
+  'K': 'a'
+  'k': 'b'
+  'L': 'a'
+  'l': 'b'
+  'N': 'a' # Nucleus matrix
+  'n': 'b' # Nucleus intermembrane space
+  'P': 'a'
+  'p': 'b'
+  'Q': 'a'
+  'q': 'b'
+  'T': 'a'
+  't': 'b'
+  'V': 'a'
+  'v': 'b'
+  'W': 'a' # Chloroplast - stroma
+  'w': 'b' # Chloroplast - intermembrane space
+  'X': 'b' # Chloroplast - cytoplasmic side
+  'x': 'a' # Chloroplast - intermembrane space
+  'Y': 'b' # Mito - cytoplasmic side
+  'y': 'a' # Mito - intermembrane space
+  'Z': 'a'
+  'z': 'b'
+  '1': 'a'
+  '2': 'b'
+  '3': 'a'
+  '4': 'b'
+  '5': 'a' # Nucleus - cytoplasmic side
+  '6': 'b' # Nucleus - intermembrane space
+  '7': 'a'
+  '8': 'b'
+  ';': 'a'
+  '?': 'b'
+  'M': 'M' #alpha
+  'B': 'B' #beta
+  'S': 'S' #signal peptide
+  '>': '>' #transit peptide
+  'I': 'a' #in - we use this in the globular set.
+  'O': 'b' #out - we use this in the SP set.
+  'U': 'U' #unknown (anything)
+  'u': 'u' # restrained unknown (a/b/R/F)
+  '.': '.' # restrained unknown (beta Nterm, maybe SP)
+  'R': 'R' #reentrant
+  'F': 'F' #interfacial
+membrane_types:
+  'None': -1
+  '1': 0 #Archaebacterial membrane|cytoplasmic/extracellular
+  '2': 1 #Bacterial Gram-negative inner membrane|cytoplasmic/periplasm
+  '3': 2 #Bacterial Gram-negative outer membrane|periplasm/extracellular
+  '4': 3 #Eukaryotic plasma membrane cytoplasmic side extracellular side
+  '5': 4 #Mitochondrial inner membrane mitochondrial matrix intermembrane space 
+  '6': 5 #Endoplasmic reticulum membrane cytoplasmic side lumenal side 
+  '7': 6 #Thylakoid membrane stroma thylakoid space SL-0058
+  '8': 7 #Bacterial Gram-positive plasma membrane|cytoplasmic/periplasm 718
+  '9': 8 #Golgi membrane cytoplasmic side lumenal side
+  '10': 9 #Nuclear inner membrane nucleus matrix side intermembrane space
+  '11': 10 #Peroxisome membrane cytoplasmic side lumenal side
+  '12': 11 #Endosome membrane cytoplasmic side lumenal side
+  '13': 12 #Vacuole membrane cytoplasmic side lumenal side
+  '14': 13 #Vesicle membrane cytoplasmic side lumenal side
+  '15': 14 #Viral membrane intravirion side virion surface
+  '16': 15 #Chloroplast inner membrane stroma intermembrane space
+  '17': 16 #Chloroplast outer membrane cytoplasmic side intermembrane space
+  '18': 17 #Mitochondrial outer membrane cytoplasmic side  intermembrane space
+  '20': -1 #Secreted inner side outer side NOTE we discard this type as it's hard to interpret for an end user.
+  '21': 18 #Lysosome membrane cytoplasmic side lumenal side
+  '22': 19 #Nucleus outer membrane cytoplasmic side intermembrane space
+  '24': 20 #Cytoplasmic granule membrane cytoplasmic side intermembrane space
+  # NOTE '19' was discarded.
+
+# for convenience to get nice metrics logged.
+membrane_class_names:
+  0: 'Archaebacterial membrane'
+  1: 'Bacterial Gram-negative inner membrane'
+  2: 'Bacterial Gram-negative outer membrane'
+  3: 'Eukaryotic plasma membrane'
+  4: 'Mitochondrial inner membrane'
+  5: 'Endoplasmic reticulum membrane'
+  6: 'Thylakoid membrane'
+  7: 'Bacterial Gram-positive plasma membrane'
+  8: 'Golgi membrane'
+  9: 'Nuclear inner membrane'
+  10: 'Peroxisome membrane'
+  11: 'Endosome membrane'
+  12: 'Vacuole membrane'
+  13: 'Vesicle membrane'
+  14: 'Viral membrane'
+  15: 'Chloroplast inner membrane'
+  16: 'Chloroplast outer membrane'
+  17: 'Mitochondrial outer membrane'
+  18: 'Lysosome membrane'
+  19: 'Nucleus outer membrane'
+  20: 'Cytoplasmic granule membrane'
+
+training:
+  precision: 16-mixed
+  lr: 5E-05
+  clip_grad_norm: null
+  # grad_accumulation_steps works as a divisor of the batch size.
+  # it is passed both to the trainer and the batch sampler. I.e. batch_size=12, grad_accumulation_steps=3 -> split each batch into 3 sub-batches of 4 and accumulate gradients over 3 sub-batches.
+  grad_accumulation_steps: 2
+  # All batch sizes are per-device
+  val_batch_size: 12
+  experimental_batch_size: 24
+  sampling_merge_groups:
+    'RF': ['M+F', 'M+R', 'M+R+F']
+    "MS": ['M+S'] # renames for cli
+    "MT": ['M+T']
+  experimental_class_budgets:
+    "B": 4
+    "M": 4
+    "RF": 4
+    'S': 4
+    'T': 4
+    'MS': 4
+    'MT': 4
+    "I": 4
+  af_batch_size: 12 # M, B, R/F = 3 groups for balancing
+  up_batch_size: 24 
+  clf_loss_scale: 0.0 # at >0.0, will co-train topology and memtype prediction - not used in paper.
+  max_epochs: 2
+  devices: 
+    - 0
+  wandb: True
+  wandb_project: deeptm
+  num_workers: 10
+  val_check_interval: 0.5
+  alphafold_rebalancing: sqrt
