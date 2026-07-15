@@ -74,11 +74,18 @@ def get_determined_start(label, skip_pos_0 = True):
 
 base_path = 'deeptm_runs/'
 DEEPTM_PREDS = [
-    base_path + f't1v0/last_preds/test.preds',
-    base_path + f't2v1/last_preds/test.preds',
-    base_path + f't3v2/last_preds/test.preds',
-    base_path + f't4v3/last_preds/test.preds',
-    base_path + f't0v4/last_preds/test.preds'
+    # NOTE uncomment and set base_path to run any trained model
+    # base_path + f't1v0/last_preds/test.preds',
+    # base_path + f't2v1/last_preds/test.preds',
+    # base_path + f't3v2/last_preds/test.preds',
+    # base_path + f't4v3/last_preds/test.preds',
+    # base_path + f't0v4/last_preds/test.preds'
+    # NOTE these are the cv checkpoints of the final models
+    'data/benchmark_methods/deeptmhmm2/topology/t0v4_test_preds.3line',
+    'data/benchmark_methods/deeptmhmm2/topology/t1v0_test_preds.3line',
+    'data/benchmark_methods/deeptmhmm2/topology/t2v1_test_preds.3line',
+    'data/benchmark_methods/deeptmhmm2/topology/t3v2_test_preds.3line',
+    'data/benchmark_methods/deeptmhmm2/topology/t4v3_test_preds.3line',
 ]
 
 APPLY_DEEPTM_POSTPROCESSING = True # custom "blind" post-processing rules to improve predictions.
@@ -91,13 +98,13 @@ DEEPTM_SP = 'data/split_reduced/fasta/sp.3line.fasta'
 DEEPTM_TP = 'data/split_reduced/fasta/tp.3line.fasta'
 DEEPTM_SOLUBLE = 'data/split_reduced/fasta/soluble.3line.fasta'
 
-LEGACY_PREDS_DIR = 'data/benchmark/legacy'
+LEGACY_PREDS_DIR = 'data/benchmark_methods/supplementary'
 
 # Exclusions because of some benchmark method failing
 failures = [
-    'O43307',
-    'F4JL28',
-    'Q8NA29-2',
+    # 'O43307',
+    # 'F4JL28',
+    # 'Q8NA29-2',
 ]
 
 SIDE_LABEL_MAPPING = {
@@ -156,7 +163,7 @@ def parse_twoline_fasta(filename):
     sequences = lines[1::2]
     return identifiers, sequences
 
-def benchmark(deeptm_preds, deeptm_marginal_preds, out_dir):
+def benchmark(deeptm_preds, out_dir):
 
     # 
     # 1. load the deeptm dataset and preds
@@ -243,8 +250,9 @@ def benchmark(deeptm_preds, deeptm_marginal_preds, out_dir):
         if not type(topology) == str:
             return topology
         
-        # most models use i/o for alpha-helical and I/O for beta-barrel
-        if 'B' in topology or 'O' in topology or 'I' in topology or 'P' in topology:
+        # beta-barrel proteins use I/O where inside(periplasm)=b, outside=a
+        # alpha-helical proteins use I/O where inside(cytoplasm)=a, outside=b
+        if 'B' in topology:
              return topology.replace('O', 'a').replace('I', 'b').replace('P', 'b').replace('o', 'a').replace('i', 'b')
         else:
             return topology.replace('o', 'b').replace('i', 'a').replace('O', 'b').replace('I', 'a')
@@ -288,13 +296,17 @@ def benchmark(deeptm_preds, deeptm_marginal_preds, out_dir):
             f'G_type_is_correct_{model_name}',
             f'M_type_is_correct_{model_name}',
             f'B_type_is_correct_{model_name}',
+            f'R_type_is_correct_{model_name}',
+            f'F_type_is_correct_{model_name}',
             f'nterm_is_correct_{model_name}',
             f'tm_is_correct_{model_name}',
             f'S0_is_correct_{model_name}',
             f'S1_is_correct_{model_name}',
             f'S2_is_correct_{model_name}',
             f'S3_is_correct_{model_name}',
-            f'whole_is_correct_{model_name}'
+            f'whole_is_correct_{model_name}',
+            f'R_is_correct_{model_name}',
+            f'F_is_correct_{model_name}',
         ])
     
     new_cols_df = pd.DataFrame(columns=new_cols, index=df_benchmark.index).astype('object')
@@ -373,6 +385,43 @@ def benchmark(deeptm_preds, deeptm_marginal_preds, out_dir):
                 df_benchmark.loc[idx, f'M_type_is_correct_{model_name}'] = True if 'M' not in pred_topology else False
                 df_benchmark.loc[idx, f'B_type_is_correct_{model_name}'] = True if 'B' not in pred_topology else False
 
+            # 4. Analyze R (reentrant) segments
+            # 5. Analyze F (interfacial) segments
+            # Rules: type also counts as correct if we produce an R/F in a U segment
+            #        even if there are no labeled R/F in the true topology.
+            true_topology_reentrantonly = row['label'].replace('S', 'a').replace('>', 'a').replace('F', 'a').replace('M', 'a').replace('B', 'a')
+            pred_topology_reentrantonly = pred_topology.replace('S', 'a').replace('>', 'a').replace('F', 'a').replace('M', 'a').replace('B', 'a')
+            true_topology_interfacialonly = row['label'].replace('S', 'a').replace('>', 'a').replace('R', 'a').replace('M', 'a').replace('B', 'a')
+            pred_topology_interfacialonly = pred_topology.replace('S', 'a').replace('>', 'a').replace('R', 'a').replace('M', 'a').replace('B', 'a')
+
+            topo_correct_r, _ = have_equal_topology_with_unknowns(
+                true_topology_reentrantonly,
+                pred_topology_reentrantonly,
+                unknown_tokens=['U', 'u', '.'],
+                minimum_segment_overlaps={'M': 5, 'B': 3, 'R': 5, 'F': 5, 'S': 0, '>': 0},
+            )
+            df_benchmark.loc[idx, f'R_is_correct_{model_name}'] = topo_correct_r
+
+            if 'R' in row['label']:
+                df_benchmark.loc[idx, f'R_type_is_correct_{model_name}'] = True if 'R' in pred_topology else False
+            else:
+                # allow "false positive" Rs that land in a U segment
+                df_benchmark.loc[idx, f'R_type_is_correct_{model_name}'] = topo_correct_r if 'R' in pred_topology else True
+
+            topo_correct_f, _ = have_equal_topology_with_unknowns(
+                true_topology_interfacialonly,
+                pred_topology_interfacialonly,
+                unknown_tokens=['U', 'u', '.'],
+                minimum_segment_overlaps={'M': 5, 'B': 3, 'R': 5, 'F': 5, 'S': 0, '>': 0},
+            )
+            df_benchmark.loc[idx, f'F_is_correct_{model_name}'] = topo_correct_f
+
+            if 'F' in row['label']:
+                df_benchmark.loc[idx, f'F_type_is_correct_{model_name}'] = True if 'F' in pred_topology else False
+            else:
+                # allow "false positive" Fs that land in a U segment
+                df_benchmark.loc[idx, f'F_type_is_correct_{model_name}'] = topo_correct_f if 'F' in pred_topology else True
+
         df_benchmark[f'whole_is_correct_{model_name}'] = df_benchmark[f'tm_is_correct_{model_name}'] & df_benchmark[f'nterm_is_correct_{model_name}'] & df_benchmark[f'S3_is_correct_{model_name}'].fillna(True)
 
     df_benchmark = df_benchmark.copy()
@@ -382,7 +431,7 @@ def benchmark(deeptm_preds, deeptm_marginal_preds, out_dir):
     
     # Create wide-format metrics dataframe
     all_metrics = {}
-    metric_names = ['accuracy_M', 'accuracy_B', 'accuracy_S', 'f1_M', 'f1_B', 'f1_S', 'M_whole_is_correct', 'M_tm_is_correct', 'M_nterm_is_correct', 'B_whole_is_correct', 'B_tm_is_correct', 'B_nterm_is_correct', 'S0_is_correct', 'S1_is_correct', 'S2_is_correct', 'S3_is_correct']
+    metric_names = ['accuracy_M', 'accuracy_B', 'accuracy_S', 'f1_M', 'f1_B', 'f1_S', 'f1_R', 'f1_F', 'M_whole_is_correct', 'M_tm_is_correct', 'M_nterm_is_correct', 'B_whole_is_correct', 'B_tm_is_correct', 'B_nterm_is_correct', 'R_is_correct', 'F_is_correct', 'S0_is_correct', 'S1_is_correct', 'S2_is_correct', 'S3_is_correct']
     for metric in metric_names:
         all_metrics[metric] = {}
 
@@ -402,7 +451,7 @@ def benchmark(deeptm_preds, deeptm_marginal_preds, out_dir):
         all_metrics['accuracy_S'][model_name] = (df_overlap[f'S_type_is_correct_{model_name}'].sum() / len(df_overlap))
 
         # F1 scores
-        for type_char in ['M', 'B', 'S']:
+        for type_char in ['M', 'B', 'S', 'R', 'F']:
             true_pos = df_overlap.loc[df_overlap['label'].str.contains(type_char)][f'{type_char}_type_is_correct_{model_name}'].sum()
             false_neg = df_overlap.loc[df_overlap['label'].str.contains(type_char)][f'{type_char}_type_is_correct_{model_name}'].shape[0] - true_pos
             true_neg = df_overlap.loc[~df_overlap['label'].str.contains(type_char)][f'{type_char}_type_is_correct_{model_name}'].sum()
@@ -425,6 +474,12 @@ def benchmark(deeptm_preds, deeptm_marginal_preds, out_dir):
         all_metrics['B_tm_is_correct'][model_name] = df_sub_b[f'tm_is_correct_{model_name}'].mean() * 100
         all_metrics['B_nterm_is_correct'][model_name] = df_sub_b[f'nterm_is_correct_{model_name}'].mean() * 100
 
+        df_sub_r = df_overlap.loc[df_overlap['label'].str.contains('R')]
+        all_metrics['R_is_correct'][model_name] = df_sub_r[f'R_is_correct_{model_name}'].mean() * 100
+
+        df_sub_f = df_overlap.loc[df_overlap['label'].str.contains('F')]
+        all_metrics['F_is_correct'][model_name] = df_sub_f[f'F_is_correct_{model_name}'].mean() * 100
+
         df_sub_s = df_overlap.loc[df_overlap['label'].str.contains('S')]
         all_metrics['S0_is_correct'][model_name] = df_sub_s[f'S0_is_correct_{model_name}'].mean() * 100
         all_metrics['S1_is_correct'][model_name] = df_sub_s[f'S1_is_correct_{model_name}'].mean() * 100
@@ -435,5 +490,5 @@ def benchmark(deeptm_preds, deeptm_marginal_preds, out_dir):
     all_metrics_df.T.to_csv(f'{out_dir}/all_metrics_legacy.csv')
 
 if __name__ == '__main__':
-    os.makedirs('figures_legacy', exist_ok=True)
-    benchmark(DEEPTM_PREDS, DEEPTM_MARGINAL_PREDS, 'figures_legacy')
+    os.makedirs('figures_supp', exist_ok=True)
+    benchmark(DEEPTM_PREDS, 'figures_supp')
