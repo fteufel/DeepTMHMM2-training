@@ -51,6 +51,13 @@ It is not necessary to run the above scripts. The outputs as used in the manuscr
 
 [data/benchmark_methods/](data/benchmark_methods/) contains the predictions used for performance evaluation in the manuscript.
 
+To compute benchmark performance, run
+```bash
+python scripts/benchmark_supp.py # extended supplementary benchmark
+python scripts/benchmark_main.py # cross-validation common sets benchmark
+python scripts/benchmark_memtype.py # membrane type prediction benchmark
+```
+
 ## Training
 
 Install the package and its requirements:

@@ -236,7 +236,7 @@ def benchmark(deeptm_preds, out_dir):
         
         df_legacy = pd.DataFrame({'header': headers, pred_col_name: preds})
         df_legacy['AC'] = df_legacy['header'].astype(str)
-        
+
         df_benchmark = df_benchmark.merge(df_legacy[['AC', pred_col_name]], on='AC', how='left')
 
 
@@ -281,6 +281,7 @@ def benchmark(deeptm_preds, out_dir):
         pred_col_name = f'pred_topology_{model_name}'
         for idx, row in df_benchmark.iterrows():
             if not pd.isna(row[pred_col_name]) and len(row['label']) != len(row[pred_col_name]):
+                print(f'Setting {row["AC"]} of {model_name} to None')
                 df_benchmark.loc[idx, pred_col_name] = None
 
 
@@ -305,6 +306,7 @@ def benchmark(deeptm_preds, out_dir):
             f'S2_is_correct_{model_name}',
             f'S3_is_correct_{model_name}',
             f'whole_is_correct_{model_name}',
+            f'tm_nterm_is_correct_{model_name}',
             f'R_is_correct_{model_name}',
             f'F_is_correct_{model_name}',
         ])
@@ -423,6 +425,8 @@ def benchmark(deeptm_preds, out_dir):
                 df_benchmark.loc[idx, f'F_type_is_correct_{model_name}'] = topo_correct_f if 'F' in pred_topology else True
 
         df_benchmark[f'whole_is_correct_{model_name}'] = df_benchmark[f'tm_is_correct_{model_name}'] & df_benchmark[f'nterm_is_correct_{model_name}'] & df_benchmark[f'S3_is_correct_{model_name}'].fillna(True)
+        df_benchmark[f'tm_nterm_is_correct_{model_name}'] = df_benchmark[f'tm_is_correct_{model_name}'] & df_benchmark[f'nterm_is_correct_{model_name}']
+
 
     df_benchmark = df_benchmark.copy()
     df_benchmark.to_csv(f'{out_dir}/evaluated_predictions_legacy.csv')
@@ -431,7 +435,7 @@ def benchmark(deeptm_preds, out_dir):
     
     # Create wide-format metrics dataframe
     all_metrics = {}
-    metric_names = ['accuracy_M', 'accuracy_B', 'accuracy_S', 'f1_M', 'f1_B', 'f1_S', 'f1_R', 'f1_F', 'M_whole_is_correct', 'M_tm_is_correct', 'M_nterm_is_correct', 'B_whole_is_correct', 'B_tm_is_correct', 'B_nterm_is_correct', 'R_is_correct', 'F_is_correct', 'S0_is_correct', 'S1_is_correct', 'S2_is_correct', 'S3_is_correct']
+    metric_names = ['accuracy_M', 'accuracy_B', 'accuracy_S', 'f1_M', 'f1_B', 'f1_S', 'f1_R', 'f1_F', 'M_whole_is_correct', 'M_tm_nterm_is_correct', 'M_tm_is_correct', 'M_nterm_is_correct', 'B_whole_is_correct', 'B_tm_nterm_is_correct', 'B_tm_is_correct', 'B_nterm_is_correct', 'R_is_correct', 'F_is_correct', 'S0_is_correct', 'S1_is_correct', 'S2_is_correct', 'S3_is_correct']
     for metric in metric_names:
         all_metrics[metric] = {}
 
@@ -462,15 +466,18 @@ def benchmark(deeptm_preds, out_dir):
             f1 = 2 * (precision * recall) / (precision + recall + 1e-6)
             
             all_metrics[f'f1_{type_char}'][model_name] = f1
+            print(type_char, precision, recall)
 
         # Topology
         df_sub_m = df_overlap.loc[df_overlap['label'].str.contains('M')]
         all_metrics['M_whole_is_correct'][model_name] = df_sub_m[f'whole_is_correct_{model_name}'].mean() * 100
+        all_metrics['M_tm_nterm_is_correct'][model_name] = df_sub_m[f'tm_nterm_is_correct_{model_name}'].mean() * 100
         all_metrics['M_tm_is_correct'][model_name] = df_sub_m[f'tm_is_correct_{model_name}'].mean() * 100
         all_metrics['M_nterm_is_correct'][model_name] = df_sub_m[f'nterm_is_correct_{model_name}'].mean() * 100
 
         df_sub_b = df_overlap.loc[df_overlap['label'].str.contains('B')]
         all_metrics['B_whole_is_correct'][model_name] = df_sub_b[f'whole_is_correct_{model_name}'].mean() * 100
+        all_metrics['B_tm_nterm_is_correct'][model_name] = df_sub_b[f'tm_nterm_is_correct_{model_name}'].mean() * 100
         all_metrics['B_tm_is_correct'][model_name] = df_sub_b[f'tm_is_correct_{model_name}'].mean() * 100
         all_metrics['B_nterm_is_correct'][model_name] = df_sub_b[f'nterm_is_correct_{model_name}'].mean() * 100
 
