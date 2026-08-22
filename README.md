@@ -1,8 +1,8 @@
 # DeepTMHMM2
 
-This repository contains the codebase for training DeepTMHMM 2 models for transmembrane topology and membrane type prediction.
+This repository contains the codebase for training DeepTMHMM2 models for transmembrane topology and membrane type prediction.
 
-If you are looking for the DeepTMHMM 2 prediction tool rather than the development codebase, please see [TODO](https://github.com/).
+If you are looking for the DeepTMHMM2 prediction tool rather than the development codebase, please see [DeepTMHMM2](https://github.com/fteufel/DeepTMHMM2).
 
 ## Overview
 
